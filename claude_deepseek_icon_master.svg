@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Circle mask for rounded app icon -->
+    <clipPath id="round">
+      <circle cx="512" cy="512" r="480"/>
+    </clipPath>
+
+    <!-- Warm/cool gradients -->
+    <linearGradient id="warm" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F4B26A"/>
+      <stop offset="100%" stop-color="#FCEFD9"/>
+    </linearGradient>
+    <linearGradient id="cool" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0E2438"/>
+      <stop offset="100%" stop-color="#1A4C73"/>
+    </linearGradient>
+
+    <style><![CDATA[
+      .net { stroke: #7ED0FF; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; fill: none; opacity: .95;}
+      .node { fill: #7ED0FF; opacity: .95;}
+    ]]></style>
+  </defs>
+
+  <!-- Background split -->
+  <g clip-path="url(#round)">
+    <rect x="0" y="0" width="512" height="1024" fill="url(#warm)"/>
+    <rect x="512" y="0" width="512" height="1024" fill="url(#cool)"/>
+  </g>
+
+  <!-- Head silhouette (simplified, organic) -->
+  <g clip-path="url(#round)">
+    <path d="M510,160
+             C360,160,270,270,270,420
+             C270,520,320,590,370,640
+             C395,665,398,700,388,730
+             C372,778,350,810,350,850
+             C350,900,390,930,450,930
+             L610,930
+             C650,930,675,905,675,865
+             C675,835,662,800,690,770
+             C720,740,772,710,805,682
+             C855,640,880,585,880,520
+             C880,320,760,160,510,160 Z"
+          fill="url(#warm)" opacity="0.9"/>
+    <!-- Minimal features -->
+    <path d="M520,440 C490,432,468,452,468,470 C468,488,490,496,520,488"
+          fill="none" stroke="#C7722E" stroke-width="10" stroke-linecap="round" opacity="0.8"/>
+    <path d="M470,600 C520,575,590,575,625,600"
+          fill="none" stroke="#A65A1E" stroke-width="12" stroke-linecap="round" opacity="0.7"/>
+  </g>
+
+  <!-- Neural network (right) -->
+  <g clip-path="url(#round)">
+    <g transform="translate(520,200)">
+      <path d="M60,80 C220,40,320,120,380,230" class="net"/>
+      <path d="M40,260 C220,210,360,320,420,430" class="net"/>
+      <path d="M60,430 C260,390,420,520,450,640" class="net"/>
+      <path d="M100,600 C260,560,420,670,460,760" class="net"/>
+
+      <path d="M220,200 L290,260 L360,260" class="net"/>
+      <path d="M220,200 L240,150 L300,110" class="net"/>
+      <path d="M240,360 L320,400 L390,440" class="net"/>
+      <path d="M240,360 L280,320 L330,290" class="net"/>
+
+      <circle cx="220" cy="200" r="10" class="node"/>
+      <circle cx="290" cy="260" r="9" class="node"/>
+      <circle cx="360" cy="260" r="8" class="node"/>
+      <circle cx="240" cy="150" r="9" class="node"/>
+      <circle cx="300" cy="110" r="10" class="node"/>
+      <circle cx="240" cy="360" r="10" class="node"/>
+      <circle cx="320" cy="400" r="9" class="node"/>
+      <circle cx="390" cy="440" r="8" class="node"/>
+      <circle cx="280" cy="320" r="9" class="node"/>
+      <circle cx="330" cy="290" r="8" class="node"/>
+    </g>
+
+    <!-- Magnifying glass -->
+    <g transform="translate(710,510)">
+      <circle cx="0" cy="0" r="140" fill="none" stroke="#A3DBFF" stroke-width="18"/>
+      <path d="M85,85 L180,180" stroke="#A3DBFF" stroke-width="26" stroke-linecap="round"/>
+      <g opacity="0.7">
+        <path d="M-100,0 H100 M0,-100 V100" stroke="#8BCBFF" stroke-width="10"/>
+        <path d="M-100,-50 H100 M-100,50 H100" stroke="#8BCBFF" stroke-width="6"/>
+        <path d="M-50,-100 V100 M50,-100 V100" stroke="#8BCBFF" stroke-width="6"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Outer circle stroke to help at small sizes -->
+  <circle cx="512" cy="512" r="480" fill="none" stroke="rgba(0,0,0,0.08)" stroke-width="6"/>
+</svg>

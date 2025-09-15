@@ -1,0 +1,218 @@
+#!/bin/bash
+
+# DeepSeek CLI Wrapper for Claude Code Integration
+# This script provides easy access to DeepSeek via the proxy
+
+# Colors
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+# Default settings
+PROXY_URL="http://localhost:8000/v1/chat/completions"
+MODEL="deepseek-coder"
+TEMPERATURE="0.7"
+MAX_TOKENS="4000"
+
+# Function to print colored output
+print_info() {
+    echo -e "${BLUE}[INFO]${NC} $1"
+}
+
+print_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $1"
+}
+
+print_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $1"
+}
+
+# Function to check if proxy is running
+check_proxy() {
+    if ! curl -s http://localhost:8000/health >/dev/null 2>&1; then
+        print_warning "Proxy server not running. Starting it now..."
+        python3 /data/data/com.termux/files/home/claude-deepseek-proxy.py &
+        sleep 3
+        if ! curl -s http://localhost:8000/health >/dev/null 2>&1; then
+            echo "❌ Failed to start proxy server"
+            exit 1
+        fi
+        print_success "Proxy server started"
+    fi
+}
+
+# Function to make API request
+make_request() {
+    local prompt="$1"
+    local model="${2:-$MODEL}"
+    local temperature="${3:-$TEMPERATURE}"
+
+    curl -s -X POST "$PROXY_URL" \
+        -H "Content-Type: application/json" \
+        -d "{
+            \"model\": \"$model\",
+            \"messages\": [{\"role\": \"user\", \"content\": \"$prompt\"}],
+            \"temperature\": $temperature,
+            \"max_tokens\": $MAX_TOKENS
+        }" | jq -r '.choices[0].message.content'
+}
+
+# Function to show usage
+show_usage() {
+    echo "🚀 DeepSeek CLI Wrapper"
+    echo ""
+    echo "Usage:"
+    echo "  $0 \"your prompt here\"                    # Basic usage"
+    echo "  $0 \"your prompt\" deepseek-coder         # Specify model"
+    echo "  $0 \"your prompt\" deepseek-coder 0.9     # Specify model and temperature"
+    echo ""
+    echo "Special modes:"
+    echo "  $0 --review \"code here\"                  # Code review mode"
+    echo "  $0 --explain \"code here\"                 # Code explanation"
+    echo "  $0 --debug \"code here\"                   # Debug mode"
+    echo "  $0 --interactive                          # Interactive mode"
+    echo "  $0 --test                                 # Test proxy connection"
+    echo "  $0 --status                               # Show proxy status"
+    echo ""
+    echo "Models available:"
+    echo "  • deepseek-coder (default)"
+    echo "  • deepseek-coder-claude-enhanced"
+    echo ""
+}
+
+# Function for interactive mode
+interactive_mode() {
+    print_info "Starting DeepSeek interactive mode"
+    print_info "Type 'quit' or 'exit' to leave, 'help' for commands"
+    echo ""
+
+    while true; do
+        echo -n "🤖 DeepSeek> "
+        read -r input
+
+        case "$input" in
+            "quit"|"exit"|"q")
+                print_info "Goodbye!"
+                break
+                ;;
+            "help"|"h")
+                echo "Available commands:"
+                echo "  help, h        - Show this help"
+                echo "  quit, exit, q  - Exit interactive mode"
+                echo "  status         - Show proxy status"
+                echo "  model <name>   - Switch model"
+                echo "  temp <value>   - Set temperature (0.0-1.0)"
+                echo "  clear          - Clear screen"
+                echo "  Or just type your prompt directly"
+                ;;
+            "status")
+                curl -s http://localhost:8000/health | jq .
+                ;;
+            "clear")
+                clear
+                ;;
+            model\ *)
+                MODEL="${input#model }"
+                print_success "Model set to: $MODEL"
+                ;;
+            temp\ *)
+                TEMPERATURE="${input#temp }"
+                print_success "Temperature set to: $TEMPERATURE"
+                ;;
+            "")
+                # Empty input, continue
+                ;;
+            *)
+                print_info "Processing: $input"
+                response=$(make_request "$input" "$MODEL" "$TEMPERATURE")
+                echo ""
+                echo "$response"
+                echo ""
+                ;;
+        esac
+    done
+}
+
+# Main script logic
+case "${1:-}" in
+    "")
+        show_usage
+        ;;
+    "--help"|"-h")
+        show_usage
+        ;;
+    "--test")
+        check_proxy
+        print_info "Testing proxy connection..."
+        response=$(make_request "Hello, are you working?" "deepseek-coder")
+        echo ""
+        echo "$response"
+        echo ""
+        print_success "Proxy test completed"
+        ;;
+    "--status")
+        print_info "Proxy Status:"
+        curl -s http://localhost:8000/health | jq .
+        echo ""
+        print_info "Available Models:"
+        curl -s http://localhost:8000/v1/models | jq '.data[].id'
+        ;;
+    "--interactive"|"-i")
+        check_proxy
+        interactive_mode
+        ;;
+    "--review")
+        check_proxy
+        if [ -z "$2" ]; then
+            echo "❌ Please provide code to review"
+            echo "Usage: $0 --review \"your code here\""
+            exit 1
+        fi
+        print_info "Reviewing code..."
+        response=$(make_request "Please review this code and provide feedback: $2" "deepseek-coder")
+        echo ""
+        echo "$response"
+        echo ""
+        ;;
+    "--explain")
+        check_proxy
+        if [ -z "$2" ]; then
+            echo "❌ Please provide code to explain"
+            echo "Usage: $0 --explain \"your code here\""
+            exit 1
+        fi
+        print_info "Explaining code..."
+        response=$(make_request "Please explain this code in detail: $2" "deepseek-coder")
+        echo ""
+        echo "$response"
+        echo ""
+        ;;
+    "--debug")
+        check_proxy
+        if [ -z "$2" ]; then
+            echo "❌ Please provide code to debug"
+            echo "Usage: $0 --debug \"your code here\""
+            exit 1
+        fi
+        print_info "Debugging code..."
+        response=$(make_request "Please debug this code and fix any issues: $2" "deepseek-coder")
+        echo ""
+        echo "$response"
+        echo ""
+        ;;
+    *)
+        check_proxy
+        prompt="$1"
+        model="${2:-$MODEL}"
+        temperature="${3:-$TEMPERATURE}"
+
+        print_info "Model: $model | Temperature: $temperature"
+        print_info "Processing prompt..."
+
+        response=$(make_request "$prompt" "$model" "$temperature")
+        echo ""
+        echo "$response"
+        echo ""
+        ;;
+esac

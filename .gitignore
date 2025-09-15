@@ -1,0 +1,121 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environments
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+logs/
+/tmp/deepseek-proxy.log
+/tmp/deepseek-proxy.pid
+
+# Configuration files with secrets
+.env
+.env.local
+.env.production
+config.local.json
+*secret*
+*password*
+*token*
+
+# API Keys (keep them out of version control!)
+*api_key*
+*API_KEY*
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp
+/tmp/
+temp/
+
+# Runtime data
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pyenv
+.python-version
+
+# Claude Code specific
+.claude/
+*.claude
+
+# MCP specific
+mcp-servers/
+.mcp/
+
+# Generated files
+generated_*/
+output/
+artifacts/
+
+# Backup files
+*.backup
+*.bak
+*~
+
+# Runtime directories
+/run/
+/var/run/
+
+# System files
+/etc/systemd/system/claude-deepseek.service
+/tmp/claude-deepseek.service
+
+# Local development
+local_config/
+dev_config/
+test_output/

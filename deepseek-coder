@@ -1,0 +1,795 @@
+#!/usr/bin/env python3
+"""
+DeepSeek Coder CLI - Professional Code Assistant
+Enhanced with advanced features for developers
+"""
+
+import argparse
+import json
+import os
+import sys
+import requests
+import readline
+import subprocess
+import tempfile
+import mimetypes
+import base64
+import webbrowser
+from pathlib import Path
+from typing import Optional, Dict, List, Tuple
+from datetime import datetime
+import select
+import threading
+import time
+
+# Try to import pygments for syntax highlighting (optional dependency)
+try:
+    import pygments
+    from pygments.lexers import get_lexer_by_name, guess_lexer
+    from pygments.formatters import TerminalFormatter
+    import pygments.styles
+    PYGMENTS_AVAILABLE = True
+except ImportError:
+    PYGMENTS_AVAILABLE = False
+
+class DeepSeekCoderCLI:
+    def __init__(self, api_key: Optional[str] = None):
+        self.api_key = api_key or os.getenv("DEEPSEEK_API_KEY")
+        self.base_url = "https://api.deepseek.com/v1/chat/completions"
+        self.headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        self.conversation_history = []
+        self.model = "deepseek-coder"
+        self.config_dir = Path.home() / ".config" / "deepseek-cli"
+        self.history_file = self.config_dir / "history.json"
+        self.config_file = self.config_dir / "config.json"
+        self.last_code_blocks = []
+        self.setup_config()
+
+    def setup_config(self):
+        """Initialize configuration directory and files"""
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+
+        # Initialize history file if it doesn't exist
+        if not self.history_file.exists():
+            with open(self.history_file, 'w') as f:
+                json.dump({"conversations": [], "sessions": {}}, f)
+
+        # Initialize config file if it doesn't exist
+        if not self.config_file.exists():
+            default_config = {
+                "model": "deepseek-coder",
+                "temperature": 0.7,
+                "max_tokens": 4000,
+                "syntax_highlighting": PYGMENTS_AVAILABLE,
+                "auto_save": True,
+                "theme": "default"
+            }
+            with open(self.config_file, 'w') as f:
+                json.dump(default_config, f, indent=2)
+
+    def load_config(self):
+        """Load configuration from file"""
+        with open(self.config_file, 'r') as f:
+            return json.load(f)
+
+    def save_config(self, config):
+        """Save configuration to file"""
+        with open(self.config_file, 'w') as f:
+            json.dump(config, f, indent=2)
+
+    def load_conversation_history(self, session_id=None):
+        """Load conversation history from file"""
+        try:
+            with open(self.history_file, 'r') as f:
+                data = json.load(f)
+
+            if session_id and session_id in data.get("sessions", {}):
+                return data["sessions"][session_id]
+            return data.get("conversations", [])
+        except (FileNotFoundError, json.JSONDecodeError):
+            return []
+
+    def save_conversation_history(self, session_id=None):
+        """Save conversation history to file"""
+        try:
+            with open(self.history_file, 'r') as f:
+                data = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            data = {"conversations": [], "sessions": {}}
+
+        if session_id:
+            if "sessions" not in data:
+                data["sessions"] = {}
+            data["sessions"][session_id] = self.conversation_history
+        else:
+            data["conversations"] = self.conversation_history
+
+        with open(self.history_file, 'w') as f:
+            json.dump(data, f, indent=2)
+
+    def validate_api_key(self) -> bool:
+        if not self.api_key or self.api_key == "your_api_key_here":
+            print("❌ API Key not configured!")
+            print("Please set your DeepSeek API key:")
+            print("1. Export environment variable: export DEEPSEEK_API_KEY='your_key'")
+            print("2. Or use --api-key parameter")
+            return False
+        return True
+
+    def make_request(self, messages: List[Dict], stream: bool = False,
+                    temperature: float = 0.7, max_tokens: int = 4000) -> requests.Response:
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": stream
+        }
+
+        response = requests.post(
+            self.base_url,
+            headers=self.headers,
+            json=payload,
+            timeout=120,  # Increased timeout for longer responses
+            stream=stream
+        )
+        response.raise_for_status()
+        return response
+
+    def stream_response(self, messages: List[Dict], temperature: float = 0.7,
+                       max_tokens: int = 4000) -> Tuple[str, List]:
+        """Stream response with real-time typing effect"""
+        full_response = ""
+        code_blocks = []
+        current_block = None
+        in_code_block = False
+        code_language = ""
+
+        try:
+            response = self.make_request(messages, stream=True,
+                                       temperature=temperature, max_tokens=max_tokens)
+
+            print("👨‍💻 DeepSeek: ", end="", flush=True)
+
+            for line in response.iter_lines():
+                if line:
+                    line_str = line.decode('utf-8')
+                    if line_str.startswith('data: '):
+                        json_str = line_str[6:]
+                        if json_str.strip() == '[DONE]':
+                            break
+                        try:
+                            data = json.loads(json_str)
+                            if 'choices' in data and data['choices']:
+                                delta = data['choices'][0].get('delta', {})
+                                if 'content' in delta:
+                                    content = delta['content']
+
+                                    # Handle code block detection
+                                    if '```' in content and not in_code_block:
+                                        in_code_block = True
+                                        parts = content.split('```')
+                                        if len(parts) > 1:
+                                            code_language = parts[1].strip()
+                                            content = parts[2] if len(parts) > 2 else ""
+                                        current_block = ""
+                                    elif '```' in content and in_code_block:
+                                        in_code_block = False
+                                        parts = content.split('```')
+                                        current_block += parts[0]
+                                        code_blocks.append((code_language, current_block.strip()))
+                                        current_block = None
+                                        content = parts[1] if len(parts) > 1 else ""
+
+                                    if in_code_block and current_block is not None:
+                                        current_block += content
+                                    else:
+                                        print(content, end="", flush=True)
+
+                                    full_response += content
+                        except json.JSONDecodeError:
+                            continue
+
+            print()  # New line after response
+            return full_response, code_blocks
+
+        except requests.exceptions.RequestException as e:
+            raise Exception(f"API request failed: {e}")
+
+    def get_response(self, messages: List[Dict], temperature: float = 0.7,
+                    max_tokens: int = 4000) -> Tuple[str, List]:
+        """Get complete response at once with code block extraction"""
+        try:
+            response = self.make_request(messages, stream=False,
+                                       temperature=temperature, max_tokens=max_tokens)
+            data = response.json()
+            content = data['choices'][0]['message']['content']
+
+            # Extract code blocks
+            code_blocks = []
+            lines = content.split('\n')
+            in_code_block = False
+            current_block = []
+            code_language = ""
+
+            for line in lines:
+                if line.startswith('```') and not in_code_block:
+                    in_code_block = True
+                    code_language = line[3:].strip()
+                elif line.startswith('```') and in_code_block:
+                    in_code_block = False
+                    code_blocks.append((code_language, '\n'.join(current_block)))
+                    current_block = []
+                elif in_code_block:
+                    current_block.append(line)
+
+            return content, code_blocks
+        except requests.exceptions.RequestException as e:
+            raise Exception(f"API request failed: {e}")
+
+    def code_completion(self, prompt: str, language: str = "",
+                       temperature: float = 0.7, max_tokens: int = 4000) -> Tuple[str, List]:
+        """Generate code completion with extracted code blocks"""
+        system_prompt = f"""You are an expert {language} programmer. Provide clean, efficient, and well-commented code.
+Always respond with complete, runnable code blocks when appropriate.
+Include necessary imports and setup instructions."""
+
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt}
+        ]
+
+        return self.get_response(messages, temperature, max_tokens)
+
+    def code_review(self, code: str, language: str = "") -> Tuple[str, List]:
+        """Review and improve code"""
+        prompt = f"""Please review this {language} code and provide:
+1. Code quality assessment
+2. Potential bugs or issues
+3. Performance improvements
+4. Best practices suggestions
+5. Improved version if needed
+
+Code to review:
+```{language}
+{code}
+```"""
+
+        messages = [
+            {"role": "system", "content": "You are a senior code reviewer. Provide constructive feedback and improvements."},
+            {"role": "user", "content": prompt}
+        ]
+
+        return self.get_response(messages)
+
+    def explain_code(self, code: str, language: str = "") -> Tuple[str, List]:
+        """Explain what code does"""
+        prompt = f"""Please explain this {language} code in detail:
+1. What it does
+2. How it works
+3. Key components
+4. Potential use cases
+
+Code:
+```{language}
+{code}
+```"""
+
+        messages = [
+            {"role": "system", "content": "You are a patient programming teacher. Explain concepts clearly and thoroughly."},
+            {"role": "user", "content": prompt}
+        ]
+
+        return self.get_response(messages)
+
+    def debug_code(self, code: str, error: str = "", language: str = "") -> Tuple[str, List]:
+        """Debug problematic code"""
+        prompt = f"""Please help debug this {language} code:
+{f'Error message: {error}' if error else 'The code is not working as expected.'}
+
+Code:
+```{language}
+{code}
+```
+
+Please provide:
+1. Identification of the issue
+2. Explanation of why it's happening
+3. Fixed code
+4. Prevention tips"""
+
+        messages = [
+            {"role": "system", "content": "You are a debugging expert. Find and fix issues systematically."},
+            {"role": "user", "content": prompt}
+        ]
+
+        return self.get_response(messages)
+
+    def refactor_code(self, code: str, language: str = "", goal: str = "") -> Tuple[str, List]:
+        """Refactor code with optional goal"""
+        prompt = f"""Please refactor this {language} code{f' with the goal of: {goal}' if goal else ''}:
+1. Improve readability and maintainability
+2. Follow best practices
+3. Include comments if necessary
+4. Keep the same functionality
+
+Code to refactor:
+```{language}
+{code}
+```"""
+
+        messages = [
+            {"role": "system", "content": "You are a senior software architect. Refactor code to be cleaner and more efficient."},
+            {"role": "user", "content": prompt}
+        ]
+
+        return self.get_response(messages)
+
+    def generate_tests(self, code: str, language: str = "", framework: str = "") -> Tuple[str, List]:
+        """Generate tests for code"""
+        prompt = f"""Please generate tests for this {language} code{f' using {framework}' if framework else ''}:
+1. Cover edge cases
+2. Include both unit and integration tests if appropriate
+3. Follow testing best practices
+
+Code to test:
+```{language}
+{code}
+```"""
+
+        messages = [
+            {"role": "system", "content": "You are a quality assurance engineer. Create comprehensive tests."},
+            {"role": "user", "content": prompt}
+        ]
+
+        return self.get_response(messages)
+
+    def chat_with_context(self, message: str, context: List[Dict] = None,
+                         temperature: float = 0.7, max_tokens: int = 4000) -> Tuple[str, List, List[Dict]]:
+        """Chat with conversation context"""
+        messages = context or []
+        messages.append({"role": "user", "content": message})
+
+        response, code_blocks = self.stream_response(messages, temperature, max_tokens)
+        messages.append({"role": "assistant", "content": response})
+
+        return response, code_blocks, messages
+
+    def read_file(self, file_path: str) -> str:
+        """Read file content with error handling"""
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                return f.read()
+        except UnicodeDecodeError:
+            # Try different encoding
+            with open(file_path, 'r', encoding='latin-1') as f:
+                return f.read()
+        except Exception as e:
+            raise Exception(f"Could not read file {file_path}: {e}")
+
+    def is_text_file(self, file_path: str) -> bool:
+        """Check if file is text-based"""
+        mime_type, _ = mimetypes.guess_type(file_path)
+        if mime_type and mime_type.startswith('text/'):
+            return True
+
+        # Check common text extensions
+        text_extensions = {'.py', '.js', '.ts', '.java', '.c', '.cpp', '.h', '.hpp',
+                          '.html', '.css', '.json', '.xml', '.yml', '.yaml', '.md',
+                          '.txt', '.csv', '.sh', '.bash', '.zsh', '.fish', '.rb',
+                          '.php', '.go', '.rs', '.swift', '.kt', '.dart', '.lua'}
+        return Path(file_path).suffix.lower() in text_extensions
+
+    def write_code_to_file(self, code_blocks: List[Tuple[str, str]], base_name: str = "generated"):
+        """Write code blocks to files"""
+        written_files = []
+        for i, (language, code) in enumerate(code_blocks):
+            if not language:
+                language = "txt"
+
+            # Determine file extension based on language
+            ext_map = {
+                "python": "py", "javascript": "js", "typescript": "ts",
+                "java": "java", "c": "c", "cpp": "cpp", "html": "html",
+                "css": "css", "json": "json", "bash": "sh", "shell": "sh",
+                "ruby": "rb", "php": "php", "go": "go", "rust": "rs",
+                "sql": "sql", "yaml": "yaml", "markdown": "md"
+            }
+
+            ext = ext_map.get(language.lower(), "txt")
+            filename = f"{base_name}_{i+1}.{ext}"
+
+            with open(filename, 'w') as f:
+                f.write(code)
+            written_files.append(filename)
+
+            print(f"💾 Saved {language} code to {filename}")
+
+        return written_files
+
+    def execute_code(self, code: str, language: str, timeout: int = 30) -> Tuple[bool, str]:
+        """Execute code in a safe manner"""
+        # Create a temporary file
+        with tempfile.NamedTemporaryFile(mode='w', suffix=f'.{language}', delete=False) as f:
+            f.write(code)
+            temp_file = f.name
+
+        try:
+            if language == "python":
+                result = subprocess.run([sys.executable, temp_file],
+                                      capture_output=True, text=True, timeout=timeout)
+            elif language == "javascript":
+                result = subprocess.run(["node", temp_file],
+                                      capture_output=True, text=True, timeout=timeout)
+            elif language == "bash" or language == "shell":
+                result = subprocess.run(["bash", temp_file],
+                                      capture_output=True, text=True, timeout=timeout)
+            else:
+                return False, f"Unsupported language for execution: {language}"
+
+            # Clean up
+            os.unlink(temp_file)
+
+            if result.returncode == 0:
+                return True, result.stdout
+            else:
+                return False, result.stderr
+
+        except subprocess.TimeoutExpired:
+            os.unlink(temp_file)
+            return False, "Execution timed out"
+        except Exception as e:
+            os.unlink(temp_file)
+            return False, str(e)
+
+    def create_project_structure(self, project_type: str, language: str, name: str) -> Tuple[str, List]:
+        """Generate a project structure"""
+        prompt = f"""Create a complete project structure for a {project_type} in {language} named {name}.
+Include all necessary files with appropriate content, directory structure, and instructions for setup and running.
+Use code blocks for each file."""
+
+        messages = [
+            {"role": "system", "content": "You are a senior DevOps engineer. Create complete, runnable project structures."},
+            {"role": "user", "content": prompt}
+        ]
+
+        return self.get_response(messages)
+
+def main():
+    parser = argparse.ArgumentParser(description="🚀 DeepSeek Coder CLI - Professional Code Assistant")
+    parser.add_argument("--api-key", help="DeepSeek API Key")
+    parser.add_argument("--prompt", "-p", help="Code generation prompt")
+    parser.add_argument("--file", "-f", help="File to process (review/explain/debug)")
+    parser.add_argument("--language", "-l", help="Programming language")
+    parser.add_argument("--review", "-r", action="store_true", help="Review code")
+    parser.add_argument("--explain", "-e", action="store_true", help="Explain code")
+    parser.add_argument("--debug", "-d", action="store_true", help="Debug code")
+    parser.add_argument("--refactor", action="store_true", help="Refactor code")
+    parser.add_argument("--tests", action="store_true", help="Generate tests for code")
+    parser.add_argument("--project", help="Create project structure (type:name)")
+    parser.add_argument("--temperature", "-t", type=float, default=0.7, help="Creativity level (0.0-1.0)")
+    parser.add_argument("--max-tokens", type=int, default=4000, help="Maximum response length")
+    parser.add_argument("--interactive", "-i", action="store_true", help="Interactive mode")
+    parser.add_argument("--model", "-m", help="Model to use (default: deepseek-coder)")
+    parser.add_argument("--session", "-s", help="Session ID to load/save conversation history")
+    parser.add_argument("--config", action="store_true", help="Show configuration")
+    parser.add_argument("--list-sessions", action="store_true", help="List saved sessions")
+
+    args = parser.parse_args()
+
+    cli = DeepSeekCoderCLI(api_key=args.api_key)
+
+    if args.model:
+        cli.model = args.model
+
+    if not cli.validate_api_key():
+        sys.exit(1)
+
+    # Load conversation history if session is specified
+    if args.session:
+        cli.conversation_history = cli.load_conversation_history(args.session)
+        print(f"📂 Loaded session: {args.session}")
+
+    try:
+        if args.config:
+            config = cli.load_config()
+            print("📋 Configuration:")
+            for key, value in config.items():
+                print(f"  {key}: {value}")
+            sys.exit(0)
+
+        if args.list_sessions:
+            try:
+                with open(cli.history_file, 'r') as f:
+                    data = json.load(f)
+                sessions = data.get("sessions", {})
+                if sessions:
+                    print("📂 Saved sessions:")
+                    for session_id in sessions.keys():
+                        print(f"  {session_id}")
+                else:
+                    print("No saved sessions found.")
+            except (FileNotFoundError, json.JSONDecodeError):
+                print("No saved sessions found.")
+            sys.exit(0)
+
+        if args.project:
+            if ':' not in args.project:
+                print("❌ Project format should be: type:name (e.g., web:myapp)")
+                sys.exit(1)
+
+            project_type, name = args.project.split(':', 1)
+            print(f"🏗️ Creating {project_type} project: {name}")
+            result, code_blocks = cli.create_project_structure(project_type, args.language or "python", name)
+
+            print(f"\n📁 Project Structure:\n{result}")
+
+            if code_blocks:
+                print("\n💾 Writing project files...")
+                cli.write_code_to_file(code_blocks, name)
+
+        elif args.file:
+            if not cli.is_text_file(args.file):
+                print(f"❌ {args.file} doesn't appear to be a text/code file")
+                sys.exit(1)
+
+            code = cli.read_file(args.file)
+            language = args.language or Path(args.file).suffix[1:] or "text"  # Get extension
+
+            if args.review:
+                print("🔍 Reviewing code...")
+                result, code_blocks = cli.code_review(code, language)
+                print(f"\n📋 Code Review:\n{result}")
+
+            elif args.explain:
+                print("📚 Explaining code...")
+                result, code_blocks = cli.explain_code(code, language)
+                print(f"\n💡 Explanation:\n{result}")
+
+            elif args.debug:
+                print("🐛 Debugging code...")
+                result, code_blocks = cli.debug_code(code, "", language)
+                print(f"\n🔧 Debug Results:\n{result}")
+
+            elif args.refactor:
+                print("🔨 Refactoring code...")
+                result, code_blocks = cli.refactor_code(code, language)
+                print(f"\n✨ Refactored Code:\n{result}")
+
+            elif args.tests:
+                print("🧪 Generating tests...")
+                result, code_blocks = cli.generate_tests(code, language)
+                print(f"\n✅ Generated Tests:\n{result}")
+
+            else:
+                print("❌ Please specify action: --review, --explain, --debug, --refactor, or --tests")
+
+        elif args.prompt:
+            print("💻 Generating code...")
+            result, code_blocks = cli.code_completion(
+                args.prompt,
+                args.language or "",
+                args.temperature,
+                args.max_tokens
+            )
+            print(f"\n✨ Generated Code:\n{result}")
+
+            if code_blocks:
+                print("\n💾 Save code blocks to files? (y/N)")
+                if input().lower() == 'y':
+                    cli.write_code_to_file(code_blocks, "generated")
+
+        elif args.interactive:
+            print("🚀 DeepSeek Coder CLI - Interactive Mode")
+            print("💡 Type '/help' for available commands")
+            print("=" * 50)
+
+            config = cli.load_config()
+            context = cli.conversation_history
+
+            while True:
+                try:
+                    user_input = input("\n👤 You: ").strip()
+
+                    if user_input.lower() in ['/quit', '/exit', '/q']:
+                        # Save conversation history if auto_save is enabled
+                        if config.get("auto_save", True) and context:
+                            if args.session:
+                                cli.conversation_history = context
+                                cli.save_conversation_history(args.session)
+                            else:
+                                cli.conversation_history = context
+                                cli.save_conversation_history()
+                        print("👋 Goodbye!")
+                        break
+                    elif user_input.lower() == '/clear':
+                        context = []
+                        cli.conversation_history = []
+                        print("🧹 Conversation cleared")
+                        continue
+                    elif user_input.lower() == '/help':
+                        print("\n📋 Available commands:")
+                        print("/quit, /exit, /q - Exit program")
+                        print("/clear - Clear conversation")
+                        print("/save [session] - Save conversation to session")
+                        print("/load <session> - Load conversation from session")
+                        print("/config - Show configuration")
+                        print("/set <key> <value> - Set configuration value")
+                        print("/run <lang> - Run the last code block")
+                        print("/write - Write last code blocks to files")
+                        print("/model [name] - Get or set model")
+                        print("/review <file> - Review code")
+                        print("/explain <file> - Explain code")
+                        print("/debug <file> - Debug code")
+                        print("/refactor <file> - Refactor code")
+                        print("/tests <file> - Generate tests for code")
+                        continue
+                    elif user_input.startswith('/save'):
+                        session_id = user_input[5:].strip() or datetime.now().strftime("%Y%m%d_%H%M%S")
+                        cli.conversation_history = context
+                        cli.save_conversation_history(session_id)
+                        print(f"💾 Saved conversation to session: {session_id}")
+                        continue
+                    elif user_input.startswith('/load'):
+                        session_id = user_input[5:].strip()
+                        if not session_id:
+                            print("❌ Please specify a session ID")
+                            continue
+                        context = cli.load_conversation_history(session_id)
+                        cli.conversation_history = context
+                        print(f"📂 Loaded session: {session_id}")
+                        continue
+                    elif user_input == '/config':
+                        config = cli.load_config()
+                        print("📋 Configuration:")
+                        for key, value in config.items():
+                            print(f"  {key}: {value}")
+                        continue
+                    elif user_input.startswith('/set'):
+                        parts = user_input.split()
+                        if len(parts) != 3:
+                            print("❌ Usage: /set <key> <value>")
+                            continue
+                        config = cli.load_config()
+                        key, value = parts[1], parts[2]
+
+                        # Try to convert value to appropriate type
+                        if value.lower() in ['true', 'false']:
+                            value = value.lower() == 'true'
+                        elif value.isdigit():
+                            value = int(value)
+                        else:
+                            try:
+                                value = float(value)
+                            except ValueError:
+                                pass  # Keep as string
+
+                        config[key] = value
+                        cli.save_config(config)
+                        print(f"✅ Set {key} to {value}")
+                        continue
+                    elif user_input.startswith('/model'):
+                        model_name = user_input[6:].strip()
+                        if model_name:
+                            cli.model = model_name
+                            print(f"✅ Model set to: {model_name}")
+                        else:
+                            print(f"📋 Current model: {cli.model}")
+                        continue
+                    elif user_input.startswith('/run'):
+                        lang = user_input[4:].strip()
+                        if not hasattr(cli, 'last_code_blocks') or not cli.last_code_blocks:
+                            print("❌ No code blocks available to run")
+                            continue
+
+                        # Find the first code block with the specified language
+                        code_to_run = None
+                        for block_lang, code in cli.last_code_blocks:
+                            if not lang or block_lang.lower() == lang.lower():
+                                code_to_run = code
+                                break
+
+                        if not code_to_run:
+                            print(f"❌ No {lang} code blocks found")
+                            continue
+
+                        print(f"🚀 Executing {lang} code...")
+                        success, output = cli.execute_code(code_to_run, lang)
+                        if success:
+                            print(f"✅ Execution successful:\n{output}")
+                        else:
+                            print(f"❌ Execution failed:\n{output}")
+                        continue
+                    elif user_input == '/write':
+                        if not hasattr(cli, 'last_code_blocks') or not cli.last_code_blocks:
+                            print("❌ No code blocks available to write")
+                            continue
+
+                        print("💾 Writing code blocks to files...")
+                        cli.write_code_to_file(cli.last_code_blocks, "generated")
+                        continue
+                    elif user_input.startswith('/review '):
+                        file_path = user_input[8:].strip()
+                        if os.path.exists(file_path):
+                            code = cli.read_file(file_path)
+                            language = Path(file_path).suffix[1:] or "text"
+                            result, code_blocks = cli.code_review(code, language)
+                            cli.last_code_blocks = code_blocks
+                            print(f"\n📋 Code Review:\n{result}")
+                        else:
+                            print(f"❌ File not found: {file_path}")
+                        continue
+                    elif user_input.startswith('/explain '):
+                        file_path = user_input[9:].strip()
+                        if os.path.exists(file_path):
+                            code = cli.read_file(file_path)
+                            language = Path(file_path).suffix[1:] or "text"
+                            result, code_blocks = cli.explain_code(code, language)
+                            cli.last_code_blocks = code_blocks
+                            print(f"\n💡 Explanation:\n{result}")
+                        else:
+                            print(f"❌ File not found: {file_path}")
+                        continue
+                    elif user_input.startswith('/debug '):
+                        file_path = user_input[7:].strip()
+                        if os.path.exists(file_path):
+                            code = cli.read_file(file_path)
+                            language = Path(file_path).suffix[1:] or "text"
+                            result, code_blocks = cli.debug_code(code, "", language)
+                            cli.last_code_blocks = code_blocks
+                            print(f"\n🔧 Debug Results:\n{result}")
+                        else:
+                            print(f"❌ File not found: {file_path}")
+                        continue
+                    elif user_input.startswith('/refactor '):
+                        file_path = user_input[10:].strip()
+                        if os.path.exists(file_path):
+                            code = cli.read_file(file_path)
+                            language = Path(file_path).suffix[1:] or "text"
+                            result, code_blocks = cli.refactor_code(code, language)
+                            cli.last_code_blocks = code_blocks
+                            print(f"\n✨ Refactored Code:\n{result}")
+                        else:
+                            print(f"❌ File not found: {file_path}")
+                        continue
+                    elif user_input.startswith('/tests '):
+                        file_path = user_input[7:].strip()
+                        if os.path.exists(file_path):
+                            code = cli.read_file(file_path)
+                            language = Path(file_path).suffix[1:] or "text"
+                            result, code_blocks = cli.generate_tests(code, language)
+                            cli.last_code_blocks = code_blocks
+                            print(f"\n✅ Generated Tests:\n{result}")
+                        else:
+                            print(f"❌ File not found: {file_path}")
+                        continue
+                    elif not user_input:
+                        continue
+
+                    # Regular chat
+                    response, code_blocks, context = cli.chat_with_context(
+                        user_input,
+                        context,
+                        config.get("temperature", 0.7),
+                        config.get("max_tokens", 4000)
+                    )
+                    cli.conversation_history = context
+                    cli.last_code_blocks = code_blocks
+
+                except KeyboardInterrupt:
+                    print("\n👋 Goodbye!")
+                    break
+                except Exception as e:
+                    print(f"❌ Error: {e}")
+        else:
+            parser.print_help()
+
+    except Exception as e:
+        print(f"❌ Error: {e}")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

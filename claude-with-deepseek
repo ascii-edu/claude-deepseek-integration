@@ -1,0 +1,100 @@
+#!/bin/bash
+
+# Claude Code with DeepSeek Auto-Start Integration
+
+PROXY_URL="http://localhost:8000"
+AUTO_START_SCRIPT="/data/data/com.termux/files/home/claude-auto-deepseek.sh"
+
+# Colors
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+print_info() {
+    echo -e "${BLUE}[INFO]${NC} $1"
+}
+
+print_success() {
+    echo -e "${GREEN}[✓]${NC} $1"
+}
+
+print_warning() {
+    echo -e "${YELLOW}[⚠]${NC} $1"
+}
+
+# Check if proxy is running, start if not
+ensure_proxy_running() {
+    if ! curl -s "${PROXY_URL}/health" >/dev/null 2>&1; then
+        print_info "DeepSeek proxy not running, starting automatically..."
+        "$AUTO_START_SCRIPT" start >/dev/null 2>&1
+        sleep 3
+    fi
+}
+
+# Show welcome banner
+show_banner() {
+    echo ""
+    echo "🚀 Claude Code with DeepSeek Integration"
+    echo "========================================"
+
+    # Auto-start proxy
+    ensure_proxy_running
+
+    # Show status
+    if curl -s "${PROXY_URL}/health" >/dev/null 2>&1; then
+        print_success "DeepSeek proxy is ready at $PROXY_URL"
+
+        # Get available models
+        MODELS=$(curl -s "${PROXY_URL}/v1/models" 2>/dev/null | jq -r '.data[].id' 2>/dev/null | tr '\n' ', ' | sed 's/,$//' || echo "deepseek-coder, deepseek-coder-claude-enhanced")
+        echo "📋 Available models: $MODELS"
+
+        echo ""
+        echo "💡 Quick access commands:"
+        echo "   deepseek 'your prompt'           # Direct DeepSeek usage"
+        echo "   deepseek --review 'code'         # Code review"
+        echo "   deepseek --interactive           # Interactive mode"
+        echo ""
+    else
+        print_warning "DeepSeek proxy could not be started"
+        echo "   You can still use Claude Code normally"
+        echo ""
+    fi
+}
+
+# Parse arguments
+SHOW_BANNER=true
+for arg in "$@"; do
+    case $arg in
+        --no-banner|--quiet|-q)
+            SHOW_BANNER=false
+            shift
+            ;;
+        --help|-h)
+            echo "Claude Code with DeepSeek Auto-Start Integration"
+            echo ""
+            echo "Usage: $(basename "$0") [options] [claude-args...]"
+            echo ""
+            echo "Options:"
+            echo "  --no-banner, --quiet, -q    Skip startup banner"
+            echo "  --help, -h                  Show this help"
+            echo ""
+            echo "All other arguments are passed directly to Claude Code."
+            echo ""
+            echo "Examples:"
+            echo "  $(basename "$0")                           # Start Claude with banner"
+            echo "  $(basename "$0") --quiet                   # Start Claude without banner"
+            echo "  $(basename "$0") -p 'Write Python code'    # Direct prompt"
+            echo ""
+            exit 0
+            ;;
+    esac
+done
+
+# Show banner unless disabled
+if [ "$SHOW_BANNER" = true ]; then
+    show_banner
+fi
+
+# Start Claude Code with all arguments passed through
+exec claude "$@"

@@ -1,0 +1,8 @@
+{
+  "name": "deepseek-proxy",
+  "command": "python3",
+  "args": ["/data/data/com.termux/files/home/claude-deepseek-proxy.py"],
+  "env": {
+    "DEEPSEEK_API_KEY": "your_deepseek_api_key_here"
+  }
+}
