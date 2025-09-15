@@ -15,15 +15,19 @@ import uuid
 
 try:
     from fastapi import FastAPI, Request, HTTPException, Response
-    from fastapi.responses import StreamingResponse
+    from fastapi.responses import StreamingResponse, HTMLResponse
+    from fastapi.staticfiles import StaticFiles
+    from fastapi.templating import Jinja2Templates
     from fastapi.middleware.cors import CORSMiddleware
     import uvicorn
     import httpx
 except ImportError:
     print("Installing required packages...")
-    subprocess.run(["pip", "install", "fastapi", "uvicorn", "httpx"], check=True)
+    subprocess.run(["pip", "install", "fastapi", "uvicorn", "httpx", "jinja2"], check=True)
     from fastapi import FastAPI, Request, HTTPException, Response
-    from fastapi.responses import StreamingResponse
+    from fastapi.responses import StreamingResponse, HTMLResponse
+    from fastapi.staticfiles import StaticFiles
+    from fastapi.templating import Jinja2Templates
     from fastapi.middleware.cors import CORSMiddleware
     import uvicorn
     import httpx
@@ -45,6 +49,10 @@ app = FastAPI(
     description="OpenAI-compatible API proxy for DeepSeek via Claude Code",
     version="1.0.0"
 )
+
+# Setup templates and static files
+templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Add CORS middleware
 app.add_middleware(
@@ -223,24 +231,10 @@ class DeepSeekProxy:
 # Initialize proxy
 proxy = DeepSeekProxy()
 
-@app.get("/")
-async def root():
-    """Root endpoint with API information"""
-    return {
-        "message": "Claude Code <-> DeepSeek Proxy",
-        "version": "1.0.0",
-        "endpoints": [
-            "/v1/chat/completions",
-            "/v1/models",
-            "/health"
-        ],
-        "features": [
-            "OpenAI-compatible API",
-            "DeepSeek API proxy",
-            "Claude Code CLI integration",
-            "Streaming support"
-        ]
-    }
+@app.get("/", response_class=HTMLResponse)
+async def root(request: Request):
+    """Beautiful web interface with icons"""
+    return templates.TemplateResponse("index.html", {"request": request})
 
 @app.get("/health")
 async def health_check():

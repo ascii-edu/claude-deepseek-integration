@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Claude with DeepSeek
+Comment=Claude Code with automatic DeepSeek integration
+Exec=/data/data/com.termux/files/home/claude-with-deepseek
+Icon=/data/data/com.termux/files/home/out/png/icon_64x64.png
+Terminal=true
+Type=Application
+Categories=Development;IDE;TextEditor;
+Keywords=AI;Coding;Assistant;Claude;DeepSeek;Integration;
+StartupNotify=true
+MimeType=text/plain;text/x-python;text/x-java;text/x-javascript;

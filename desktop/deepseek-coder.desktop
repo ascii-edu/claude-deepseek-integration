@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=DeepSeek Coder CLI
+Comment=Advanced AI coding assistant with DeepSeek integration
+Exec=/data/data/com.termux/files/home/deepseek-coder --interactive
+Icon=/data/data/com.termux/files/home/out_fusion/png/icon_128x128.png
+Terminal=true
+Type=Application
+Categories=Development;IDE;TextEditor;
+Keywords=AI;Coding;Assistant;DeepSeek;Programming;CLI;
+StartupNotify=true
+MimeType=text/x-python;text/x-java;text/x-javascript;

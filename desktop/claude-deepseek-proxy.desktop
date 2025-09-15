@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=Claude DeepSeek Proxy
+Comment=AI-powered coding assistant with Claude-DeepSeek integration
+Exec=/data/data/com.termux/files/home/claude-deepseek-proxy.py
+Icon=/data/data/com.termux/files/home/out/png/icon_128x128.png
+Terminal=true
+Type=Application
+Categories=Development;IDE;TextEditor;
+Keywords=AI;Coding;Assistant;Claude;DeepSeek;Programming;
+StartupNotify=true
+MimeType=text/x-python;application/x-python-code;

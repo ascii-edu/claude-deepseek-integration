@@ -17,11 +17,41 @@ A complete integration solution that bridges Claude Code with DeepSeek API, prov
 - ⚡ **Streaming Responses** - Real-time AI responses
 - 🔒 **Secure Configuration** - Environment-based API key management
 
+## 🎨 Professional Design
+
+Beautiful, modern interface with carefully crafted icons and branding:
+
+### 🖼️ Icon Showcase
+
+<div align="center">
+  <img src="out/png/icon_128x128.png" alt="Main Icon" width="128" height="128"/>
+  <img src="out_fusion/png/icon_128x128.png" alt="Fusion Icon" width="128" height="128"/>
+</div>
+
+**Available Formats:**
+- 📱 **PNG Icons** - 16×16 to 1024×1024 pixels for all platforms
+- 🖥️ **ICNS Icons** - Native macOS application icons
+- 🎨 **SVG Masters** - Scalable vector graphics for any resolution
+
+**Icon Variants:**
+- **Master Design** (`claude_deepseek_icon_master.svg`) - Classic Claude-DeepSeek fusion
+- **Fusion Design** (`claude_deepseek_fusion.svg`) - Advanced integration aesthetic
+
+### 🌐 Web Interface
+
+Experience our beautiful web interface at `http://localhost:8000/` featuring:
+
+- ✨ **Animated Logo** - Smooth floating animations
+- 🎨 **Gradient Backgrounds** - Professional purple-blue gradients
+- 📊 **Live Statistics** - Real-time API usage metrics
+- 📱 **Responsive Design** - Works on all devices
+- 🔌 **API Explorer** - Interactive endpoint documentation
+
 ## 🎯 Quick Start
 
 ### 1. Clone Repository
 ```bash
-git clone https://github.com/yourusername/claude-deepseek-integration.git
+git clone https://github.com/ascii-edu/claude-deepseek-integration.git
 cd claude-deepseek-integration
 ```
 
@@ -273,7 +303,7 @@ top -p $(pgrep -f deepseek-proxy)
 ### Local Development Setup
 ```bash
 # Clone repository
-git clone https://github.com/yourusername/claude-deepseek-integration.git
+git clone https://github.com/ascii-edu/claude-deepseek-integration.git
 cd claude-deepseek-integration
 
 # Create virtual environment
